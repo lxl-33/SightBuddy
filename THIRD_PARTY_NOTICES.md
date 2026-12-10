@@ -8,6 +8,7 @@ licence texts, under **Settings → Privacy → Open-source licences**.
 
 - AndroidX and Jetpack Compose, by Google — Apache-2.0
 - Kotlin standard library and kotlinx.coroutines, by JetBrains — Apache-2.0
+- Tomlj, the TOML configuration parser — Apache-2.0; ANTLR 4 runtime — BSD-3-Clause
 - OkHttp and Okio, by Square — Apache-2.0
 - MediaPipe Tasks, which runs the object detection model, by Google — Apache-2.0;
   it brings Flogger, by Google — Apache-2.0, and Protocol Buffers (Java lite),
@@ -24,7 +25,7 @@ licence texts, under **Settings → Privacy → Open-source licences**.
   It is built on MobileNetV3 from [PyTorch Image Models (timm)](https://github.com/huggingface/pytorch-image-models),
   by Ross Wightman — Apache-2.0
 - Firebase Crashlytics, by Google, in the Play build only — Apache-2.0
-- ML Kit Text Recognition and ML Kit Language Identification, by Google —
+- ML Kit Text Recognition (Latin and Chinese scripts) and ML Kit Language Identification, by Google —
   under the ML Kit Terms of Service
 
 ## Downloaded when the user chooses to

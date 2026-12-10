@@ -1,7 +1,5 @@
 package com.example.sightbuddy.core
 
-import android.content.ContextWrapper
-import android.content.SharedPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -17,10 +15,8 @@ import org.junit.Test
  */
 class FeatureGuardTest {
 
-    private fun settings(prefs: SharedPreferences = SettingsUpgradeTest.FakePrefs(emptyMap())) =
-        SettingsManager(object : ContextWrapper(null) {
-            override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = prefs
-        })
+    private fun settings(config: AppConfig = SettingsUpgradeTest.configFrom(emptyMap())) =
+        SettingsManager(config)
 
     /** The five on-device features' switches, in carousel order. */
     private val localSwitches: List<(SettingsManager, Boolean) -> Boolean> = listOf(
@@ -56,6 +52,7 @@ class FeatureGuardTest {
         val s = settings()
         s.setImageChatAvailable(false)
 
+        s.setScanColour(true)
         localSwitches.dropLast(1).forEach { assertTrue(it(s, false)) }
         assertFalse(s.setScanColour(false))
         // Not in the carousel, so switching it off leaves the carousel as it is.
@@ -66,7 +63,7 @@ class FeatureGuardTest {
 
     @Test
     fun losingImageChatWhileItIsTheOnlyFeatureBringsTextChatBack() {
-        val prefs = SettingsUpgradeTest.FakePrefs(emptyMap())
+        val prefs = SettingsUpgradeTest.configFrom(emptyMap())
         val s = settings(prefs)
         s.setImageChatAvailable(true)
         localSwitches.forEach { it(s, false) }
@@ -82,7 +79,7 @@ class FeatureGuardTest {
     /** An earlier run left Image chat alone, and its AI is gone by the next start. */
     @Test
     fun aCarouselLeftEmptySinceTheLastRunGetsTextChatBack() {
-        val prefs = SettingsUpgradeTest.FakePrefs(
+        val prefs = SettingsUpgradeTest.configFrom(
             mapOf(
                 "text_chat_enabled" to false,
                 "discover_enabled" to false,
@@ -112,7 +109,7 @@ class FeatureGuardTest {
             "find_enabled", "scan_light_enabled", "scan_colour_enabled",
         )
         fun open(state: State): SettingsManager =
-            settings(SettingsUpgradeTest.FakePrefs(keys.zip(state.features).toMap()))
+            settings(SettingsUpgradeTest.configFrom(keys.zip(state.features).toMap()))
                 .also { it.setImageChatAvailable(state.imageChatAvailable) }
         fun SettingsManager.state(imageChatAvailable: Boolean) = State(
             listOf(

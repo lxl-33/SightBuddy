@@ -1,0 +1,159 @@
+# Sight Buddy configuration. A partial file may contain just the fields to change and their section headings.
+# Default means the value on a fresh installation. The value after the equals sign is the current setting. Boolean fields accept true or false.
+# Keep at least one feature enabled. When selecting a mode, also check that its feature is enabled.
+
+[features]
+# Choose the mode to open. Use "Image chat", "Text chat", "Discover objects", "Find objects", "Scan Light", or "Scan Colour". An empty string uses the feature bar's default selection. The chosen mode must be enabled and available.
+# Default: "" (unspecified)
+current_mode = ""
+
+# Show Text chat in the feature bar to capture text, hear it read aloud, and ask questions about it.
+# Default: true (enabled)
+text_chat_enabled = true
+
+# Show Discover objects in the feature bar to hear the names of objects as you move the camera.
+# Default: true (enabled)
+discover_enabled = true
+
+# Show Find objects in the feature bar to get directions to a selected object in the camera view.
+# Default: true (enabled)
+find_enabled = true
+
+# Show Scan Light in the feature bar to hear whether the surroundings are bright, dim, or dark.
+# Default: true (enabled)
+scan_light_enabled = true
+
+# Show Scan Colour in the feature bar to hear the colour inside the focus frame.
+# Default: false (disabled)
+scan_colour_enabled = false
+
+# Show the cloud AI interaction button. Speak in any supported recognition language to request settings changes, navigate, or ask a question. Requires Use API and a configured key.
+# Default: true (enabled)
+voice_interaction_enabled = true
+
+# Show Image chat in the feature bar to describe a scene and answer follow-up questions. Requires an available local or cloud AI model.
+# Default: true (enabled)
+image_chat_enabled = true
+
+# Return to the first feature when swiping past the last one.
+# Default: true (enabled)
+loop_carousel = true
+
+# Hide these English COCO labels in the Find objects picker. Add a label to hide it or remove it to show it again. An empty list shows all labels.
+# Default: ["airplane", "baseball bat", "baseball glove", "bear", "bird", "boat", "cow", "elephant", "frisbee", "giraffe", "horse", "kite", "sheep", "skateboard", "skis", "snowboard", "sports ball", "surfboard", "tennis racket", "zebra"]
+coco_hidden_objects = ["airplane", "baseball bat", "baseball glove", "bear", "bird", "boat", "cow", "elephant", "frisbee", "giraffe", "horse", "kite", "sheep", "skateboard", "skis", "snowboard", "sports ball", "surfboard", "tennis racket", "zebra"]
+
+[interface]
+# Choose the interface language. Use "en" for English, "fi" for Finnish, "pl" for Polish, or "zh-CN" for Simplified Chinese. An empty string means no language has been selected.
+# Default: "" (choose a language on first launch)
+app_language = ""
+
+# Enable the high-contrast interface.
+# Default: false (disabled)
+high_contrast_enabled = false
+
+# Use a white background when high contrast is enabled.
+# Default: false (disabled)
+white_mode_enabled = false
+
+[camera]
+# Show the camera preview.
+# Default: true (enabled)
+camera_preview = true
+
+# Take a picture automatically when Ask is pressed before a picture has been captured. When disabled, press Capture first.
+# Default: true (enabled)
+auto_capture_enabled = true
+
+# In Text chat, guide the user to the page before taking a picture with Ask. Requires auto_capture_enabled. When disabled, Ask captures the entire view.
+# Default: true (enabled)
+ask_finds_page = true
+
+# Show and read aloud the text in the camera view before a Text chat starts.
+# Default: false (disabled)
+live_text = false
+
+# Choose what Text chat reads first after capture. With true, it reads the recognised text. With false, it gives a summary when chat AI is available. Without AI, it reads the text.
+# Default: true (enabled)
+text_preview_enabled = true
+
+# Use volume up for Capture and volume down for Ask in features that offer those buttons. When disabled, the keys retain their usual volume controls.
+# Default: false (disabled)
+volume_keys = false
+
+[speech]
+# Legacy system-recogniser preference retained for older configurations. Cloud voice commands always detect the spoken language automatically.
+# Default: ""
+voice_command_language = ""
+
+# Choose the speech recognition engine. "whisper" uses the installed English model. "android" uses system recognition. The app uses system recognition for other interface languages or when the local model is unavailable. This version treats the legacy value "gemma" as "whisper".
+# Default: "whisper"
+stt_engine = "whisper"
+
+# Set the speech rate multiplier to 1, 1.5, 2, or 3.
+# Default: 1.0
+tts_speech_rate = 1.0
+
+# Allow cloud recognition for the regular Ask button. AI interaction always uses the cloud when Use API is on. API charges may apply.
+# Default: false (disabled)
+cloud_stt = false
+
+# Speak through the screen reader when it is active.
+# Default: false (disabled)
+speak_with_screen_reader = false
+
+# Choose whether to show the speech model download prompt again. Use "" for undecided, "later" to ask again, or "never" to stop asking.
+# Default: "" (undecided)
+stt_download_choice = ""
+
+[feedback]
+# Play sound effects, including recording cues and the camera shutter.
+# Default: true (enabled)
+sound_effects = true
+
+# Enable vibration feedback.
+# Default: true (enabled)
+vibration = true
+
+# In Find objects, raise the pitch and speed up vibration pulses as the target approaches the centre of the frame. When disabled, use spoken directions.
+# Default: false (disabled)
+pitch_feedback = false
+
+# Start features muted when they support muting.
+# Default: false (disabled)
+start_features_muted = false
+
+[ai]
+# AI interaction with an OpenRouter key. Qwen understands the audio directly. Choose "whisper-1" for transcription followed by the configured chat model.
+# Default: "qwen/qwen3.8-omni-flash"
+openrouter_voice_model = "qwen/qwen3.8-omni-flash"
+
+# Allow cloud requests using the saved API key. Cloud chat takes priority when both cloud and local chat are available. API charges may apply.
+# Default: true (enabled)
+use_api = true
+
+# Allow an installed local AI model to answer chat questions. Requires a usable model on the device.
+# Default: true (enabled)
+use_local_chat = true
+
+# Choose the cloud chat model. Use "gpt-4o-mini", "gpt-4o", or "gpt-4.1".
+# Default: "gpt-4o"
+llm_model = "gpt-4o"
+
+[privacy]
+# Enable anonymous crash reporting.
+# Default: true (enabled)
+crash_reporting_enabled = true
+
+# Include app, device, and key settings details in feedback emails.
+# Default: false (disabled)
+feedback_details = false
+
+[history]
+# App history. Records whether the user has already been asked about enabling cloud speech recognition. Usually leave this value as recorded.
+# Default: false (not yet asked)
+cloud_stt_asked = false
+
+# App history. Lists language codes for which a missing-voice notice has already been shown. Usually leave this list as recorded.
+# Default: [] (empty list)
+missing_voice_hints_shown = []

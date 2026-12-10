@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.example.sightbuddy.R
 import com.example.sightbuddy.core.LaunchFocus
 import com.example.sightbuddy.ui.moveScreenReaderFocusTo
+import com.example.sightbuddy.core.stt.CloudTranscriber
 import com.example.sightbuddy.core.ModeNames
 import com.example.sightbuddy.features.chat.LiveText
 import com.example.sightbuddy.ui.buttonSemantics
@@ -132,6 +133,8 @@ private data class MoreItem(val label: String, val checked: Boolean?, val onClic
 fun HomeScreen(
     modifier: Modifier = Modifier,
     pages: List<String>,
+    voiceInteractionEnabled: Boolean = true,
+    commandTranscriber: CloudTranscriber? = null,
     activeMode: String? = null,
     llmChatEnabled: Boolean = true,
     highContrast: Boolean = false,
@@ -251,7 +254,7 @@ fun HomeScreen(
     }
     val stepUnavailable by androidx.compose.runtime.rememberUpdatedState(onStepUnavailable)
     // The feature bar replaces Previous and Next; hidden while typing.
-    val showFeatureBar = pages.size > 1 && !WindowInsets.isImeVisible
+    val showFeatureBar = (pages.size > 1 || voiceInteractionEnabled) && !WindowInsets.isImeVisible
 
     // Preview: the conversation layer goes see-through so the camera shows.
     LaunchedEffect(previewCamera) { onPreviewChanged(previewCamera) }
@@ -480,6 +483,8 @@ fun HomeScreen(
         // --- Feature bar: every feature, one tap away, as in Envision ---
         if (showFeatureBar) {
             FeatureBar(
+                voiceInteractionEnabled = voiceInteractionEnabled,
+                commandTranscriber = commandTranscriber,
                 pages = pages,
                 current = realPage(pagerState.currentPage),
                 highContrast = highContrast,
@@ -747,7 +752,7 @@ private fun BoxScope.FeatureBody(
                     feature == ModeNames.TEXT_CHAT && !liveTextOn -> stringResource(R.string.chat_empty_text_live_off)
                     feature == ModeNames.TEXT_CHAT -> stringResource(R.string.chat_empty_text)
                     feature == ModeNames.FIND_OBJECTS -> stringResource(R.string.chat_empty_find)
-                    else -> stringResource(if (llmChatEnabled) R.string.chat_empty_ai else R.string.chat_empty_text)
+                    else -> stringResource(if (llmChatEnabled) R.string.chat_empty_ai else R.string.chat_empty_image_no_ai)
                 },
                 textColor = onLayerColor,
                 accent = accent,
@@ -849,7 +854,7 @@ private fun BoxScope.FeatureBody(
                 // No "Busy" state while a picture or answer is on its way: TalkBack
                 // announced it on every press, as focus is on Capture then. Extra
                 // presses are ignored quietly (CaptureGate); the working tick tells.
-                add(BottomButton(stringResource(R.string.btn_capture)) {
+                add(BottomButton(stringResource(if (feature == ModeNames.TEXT_CHAT) R.string.btn_capture_text else R.string.btn_capture)) {
                     keyboard?.hide()
                     onTakePicture()
                 })
@@ -928,6 +933,8 @@ private const val SELECTED_FEATURE_TAB = "selected-feature-tab"
 
 @Composable
 private fun FeatureBar(
+    voiceInteractionEnabled: Boolean,
+    commandTranscriber: CloudTranscriber?,
     pages: List<String>,
     current: Int,
     highContrast: Boolean,
@@ -999,6 +1006,9 @@ private fun FeatureBar(
             .border(width = 1.dp, color = textColor.copy(alpha = 0.25f)),
     ) {
         pages.forEachIndexed { index, page ->
+            if (voiceInteractionEnabled && page == ModeNames.SCAN_COLOUR) {
+                VoiceLanguageButton(Modifier.weight(1f).fillMaxHeight(), textColor, commandTranscriber)
+            }
             val selected = index == current
             val name = ModeNames.display(context, page)
             val spoken = stringResource(R.string.feature_position, name, index + 1, pages.size)
@@ -1046,6 +1056,9 @@ private fun FeatureBar(
                     )
                 }
             }
+        }
+        if (voiceInteractionEnabled && ModeNames.SCAN_COLOUR !in pages) {
+            VoiceLanguageButton(Modifier.weight(1f).fillMaxHeight(), textColor, commandTranscriber)
         }
     }
 }

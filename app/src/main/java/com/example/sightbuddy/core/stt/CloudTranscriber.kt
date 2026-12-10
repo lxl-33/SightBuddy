@@ -1,13 +1,17 @@
 package com.example.sightbuddy.core.stt
 
 import android.util.Log
+import com.example.sightbuddy.core.ApiService
 import com.example.sightbuddy.core.OpenAiTransport
+import org.json.JSONArray
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.util.Base64
+import java.io.IOException
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 import com.example.sightbuddy.core.PrivateLog
@@ -25,16 +29,19 @@ import com.example.sightbuddy.core.PrivateLog
  * The cost of that is plain and must stay plain: the audio leaves the device.
  * Nothing here runs unless the user has turned it on and been told so.
  */
-class CloudTranscriber(private val transport: OpenAiTransport) {
-
-    private val httpClient = OkHttpClient.Builder()
+class CloudTranscriber(
+    private val transport: OpenAiTransport,
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
         // Generous: a minute of audio has to upload before anything comes back.
         .connectTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
-        .build()
+        .build(),
+) {
+    /** Both services accept WAV uploads. Each key is used only with its own endpoint. */
+    internal val serviceErrors get() = transport.errors
 
-    fun isConfigured(): Boolean = transport.isConfigured()
+    fun isConfigured(): Boolean = transport.canTranscribe()
 
     /**
      * Blocking. [pcm] is signed 16-bit mono at [sampleRate]; [language] is an
@@ -43,42 +50,92 @@ class CloudTranscriber(private val transport: OpenAiTransport) {
      * Returns null on any failure, so the caller can fall back rather than
      * announcing an error the user cannot act on.
      */
-    fun transcribe(pcm: ShortArray, sampleRate: Int, language: String): String? {
-        if (!transport.isConfigured()) {
-            Log.w(TAG, "No API key; cannot transcribe")
-            return null
-        }
-        if (pcm.isEmpty()) return null
+    fun transcribe(pcm: ShortArray, sampleRate: Int, language: String? = null): String? {
         return try {
-            val body = MultipartBody.Builder()
-                .setType(MultipartBody.FORM)
-                .addFormDataPart(
-                    "file",
-                    "speech.wav",
-                    wav(pcm, sampleRate).toRequestBody("audio/wav".toMediaType()),
-                )
-                .addFormDataPart("model", MODEL)
-                .addFormDataPart("language", language)
-                // Plain text back: no timestamps or segments to parse.
-                .addFormDataPart("response_format", "json")
-                .build()
-            val request = Request.Builder()
-                .url(URL)
-                .addHeader("Authorization", "Bearer ${transport.apiKey()}")
-                .post(body)
-                .build()
-            httpClient.newCall(request).execute().use { response ->
-                val payload = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    Log.w(TAG, "Transcription failed: ${response.code}")
-                    PrivateLog.i(TAG) { "Transcription error body: $payload" }
-                    return null
-                }
-                JSONObject(payload).optString("text", "").trim().ifBlank { null }
-            }
+            transcribeRequest(pcm, sampleRate, language)
         } catch (e: Exception) {
             Log.w(TAG, "Transcription request failed", e)
             null
+        }
+    }
+
+    private fun transcribeRequest(pcm: ShortArray, sampleRate: Int, language: String?): String? {
+        val key = transport.apiKey()
+        if (key.isBlank()) return null
+        val service = ApiService.forKey(key)
+        if (pcm.isEmpty()) return null
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart(
+                "file",
+                "speech.wav",
+                wav(pcm, sampleRate).toRequestBody("audio/wav".toMediaType()),
+            )
+            .addFormDataPart("model", service.model(MODEL))
+            .apply { if (language != null) addFormDataPart("language", language) }
+            // Plain text back: no timestamps or segments to parse.
+            .addFormDataPart("response_format", "json")
+            .build()
+        val request = Request.Builder()
+            .url(service.transcriptionUrl)
+            .addHeader("Authorization", "Bearer $key")
+            .post(body)
+            .build()
+        return httpClient.newCall(request).execute().use { response ->
+            val payload = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw ServiceFailure(service.model(MODEL), response.code)
+            }
+            JSONObject(payload).optString("text", "").trim().ifBlank { null }
+        }
+    }
+
+    internal class ServiceFailure(val model: String, val status: Int) : IOException("$model (HTTP $status)")
+
+    internal fun voiceTask(pcm: ShortArray, rate: Int, configuration: String, chatModel: String,
+                           routerModel: String): JSONObject? {
+        if (pcm.isEmpty()) return null
+        if (transport.service() == ApiService.OPENROUTER && routerModel == QWEN_AUDIO) {
+            val encoded = Base64.getEncoder().encodeToString(wav(pcm, rate))
+            val audio = JSONObject().put("type", "input_audio").put("input_audio",
+                JSONObject().put("data", encoded).put("format", "wav"))
+            val content = JSONArray().put(JSONObject().put("type", "text")
+                .put("text", "Carry out the spoken request. Return only the JSON object.")).put(audio)
+            return interpretContent(content, configuration, QWEN_AUDIO)
+        }
+        val words = transcribeRequest(pcm, rate, null) ?: return null
+        return interpret(words, configuration, chatModel)
+    }
+
+    internal fun interpret(words: String, configuration: String, model: String): JSONObject =
+        interpretContent(words, configuration, model)
+
+    private fun interpretContent(content: Any, configuration: String, model: String): JSONObject {
+        val instructions = """
+            You operate Sight Buddy. Understand the user's spoken language independently of the UI language.
+            Reply with a JSON object containing "changes" (a flat object) and "reply" (brief text in the
+            spoken language). For requested settings or mode changes include only the requested fields
+            and necessary feature switches. Use exact field names, types and mode identifiers from the
+            configuration. You may also open Settings, saved chats, or help for the current feature:
+            for navigation return "open" with value "settings", "memories", or "help", with changes empty.
+            Otherwise omit "open". The spoken language alone is never a request to change app_language.
+            For a question, translation or other text task, answer in reply and leave changes empty.
+            For an ambiguous request ask for clarification. For actions requiring unavailable capabilities
+            explain the limitation. You have no access to the camera, contacts, files or other apps here.
+            Never claim an external action was performed.
+            Current settings:
+        """.trimIndent() + "\n" + configuration
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", instructions))
+            .put(JSONObject().put("role", "user").put("content", content))
+        val body = JSONObject().put("model", model).put("messages", messages)
+            .apply { if (model != QWEN_AUDIO) put("response_format", JSONObject().put("type", "json_object")) }
+        val request = transport.buildChatCompletionsRequest(body, allowVisionOverride = false)
+        return httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw ServiceFailure(model, response.code)
+            val content = JSONObject(response.body?.string().orEmpty()).getJSONArray("choices")
+                .getJSONObject(0).getJSONObject("message").getString("content")
+            JSONObject(content.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())
         }
     }
 
@@ -114,9 +171,9 @@ class CloudTranscriber(private val transport: OpenAiTransport) {
 
     companion object {
         private const val TAG = "CloudTranscriber"
-        private const val URL = "https://api.openai.com/v1/audio/transcriptions"
 
         /** The cheapest transcription model, and ample for single spoken questions. */
+        internal const val QWEN_AUDIO = "qwen/qwen3.8-omni-flash"
         private const val MODEL = "whisper-1"
     }
 }

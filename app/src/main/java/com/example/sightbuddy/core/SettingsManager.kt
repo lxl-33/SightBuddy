@@ -1,12 +1,9 @@
 package com.example.sightbuddy.core
 
 import android.content.Context
-import android.content.SharedPreferences
 import androidx.annotation.StringRes
-import androidx.core.content.edit
 import com.example.sightbuddy.R
 import com.example.sightbuddy.features.vision.COCO_OBJECTS
-import com.example.sightbuddy.features.vision.defaultHiddenCocoObjects
 import com.example.sightbuddy.features.vision.filterVisibleCocoObjects
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,53 +16,42 @@ data class LlmModelOption(
 )
 
 /**
- * Centralised, observable app settings backed by SharedPreferences.
+ * Centralised, observable app settings backed by the JSON configuration.
  * Every toggle is exposed as a StateFlow so Compose recomposes automatically.
  */
-class SettingsManager(context: Context) {
+class SettingsManager internal constructor(private val config: AppConfig) {
+    constructor(context: Context) : this(AppConfig.open(context))
 
-    private val prefs: SharedPreferences =
-        context.getSharedPreferences("sight_buddy_settings", Context.MODE_PRIVATE)
-
-    init {
-        // Retired settings: an older version may have stored these. Unread
-        // keys are harmless, but they are cleared so they do not linger.
-        val retired = listOf(
-            KEY_BUTTON_NAV_RETIRED, KEY_FEATURE_ANNOUNCEMENTS_RETIRED, KEY_USE_LOCAL_STT_RETIRED,
-            KEY_HAPTIC_FEEDBACK_RETIRED, KEY_TEXT_SCAN_GUIDANCE_RETIRED, KEY_HOLD_TO_SPEAK_RETIRED,
-        )
-        if (retired.any { prefs.contains(it) }) {
-            prefs.edit().apply { retired.forEach { remove(it) } }.apply()
-        }
-    }
+    var currentMode: String
+        get() = config.string("current_mode")
+        set(value) = config.set("current_mode", value)
 
     // --- Feature settings ---
-    private val _textPreviewEnabled = MutableStateFlow(prefs.getBoolean(KEY_TEXT_PREVIEW, true))
+    private val _textPreviewEnabled = MutableStateFlow(config.boolean(KEY_TEXT_PREVIEW))
     val textPreviewEnabled = _textPreviewEnabled.asStateFlow()
 
     // Per-feature carousel visibility. The guarded setters keep at least one
     // feature in the carousel: the five always-available (local) ones, and Image
     // chat while it can be shown (see setImageChatAvailable).
-    private val _textChatEnabled = MutableStateFlow(prefs.getBoolean(KEY_TEXT_CHAT, true))
+    private val _textChatEnabled = MutableStateFlow(config.boolean(KEY_TEXT_CHAT))
     val textChatEnabled = _textChatEnabled.asStateFlow()
 
-    private val _discoverEnabled = MutableStateFlow(prefs.getBoolean(KEY_DISCOVER, true))
+    private val _discoverEnabled = MutableStateFlow(config.boolean(KEY_DISCOVER))
     val discoverEnabled = _discoverEnabled.asStateFlow()
 
-    private val _findEnabled = MutableStateFlow(prefs.getBoolean(KEY_FIND, true))
+    private val _findEnabled = MutableStateFlow(config.boolean(KEY_FIND))
     val findEnabled = _findEnabled.asStateFlow()
 
-    // Scan Light and Scan Colour are shown by default, as they always were:
-    // hiding them would take them away from existing users who never touched
-    // the switch (no stored value means the default applies).
-    private val _scanLightEnabled = MutableStateFlow(prefs.getBoolean(KEY_SCAN_LIGHT, true))
+    val voiceInteractionEnabled get() = config.boolean("voice_interaction_enabled")
+
+    private val _scanLightEnabled = MutableStateFlow(config.boolean(KEY_SCAN_LIGHT))
     val scanLightEnabled = _scanLightEnabled.asStateFlow()
 
-    private val _scanColourEnabled = MutableStateFlow(prefs.getBoolean(KEY_SCAN_COLOUR, true))
+    private val _scanColourEnabled = MutableStateFlow(config.boolean(KEY_SCAN_COLOUR))
     val scanColourEnabled = _scanColourEnabled.asStateFlow()
 
     // Image chat visibility (only shown when there is an AI to answer it).
-    private val _imageChatEnabled = MutableStateFlow(prefs.getBoolean(KEY_IMAGE_CHAT, true))
+    private val _imageChatEnabled = MutableStateFlow(config.boolean(KEY_IMAGE_CHAT))
     val imageChatEnabled = _imageChatEnabled.asStateFlow()
 
     // Unused since BYOK (LLM availability now derives from ApiKeyStore); kept
@@ -74,42 +60,42 @@ class SettingsManager(context: Context) {
     val llmChatEnabled = _llmChatEnabled.asStateFlow()
 
     // --- User preferences ---
-    private val _highContrastEnabled = MutableStateFlow(prefs.getBoolean(KEY_HIGH_CONTRAST, false))
+    private val _highContrastEnabled = MutableStateFlow(config.boolean(KEY_HIGH_CONTRAST))
     val highContrastEnabled = _highContrastEnabled.asStateFlow()
 
     // Only relevant when high contrast is enabled. OFF = dark, ON = white.
-    private val _whiteModeEnabled = MutableStateFlow(prefs.getBoolean(KEY_WHITE_MODE, false))
+    private val _whiteModeEnabled = MutableStateFlow(config.boolean(KEY_WHITE_MODE))
     val whiteModeEnabled = _whiteModeEnabled.asStateFlow()
 
 
     /** On by default: past the last feature, carry on to the first. */
-    private val _loopCarousel = MutableStateFlow(prefs.getBoolean(KEY_LOOP_CAROUSEL, true))
+    private val _loopCarousel = MutableStateFlow(config.boolean(KEY_LOOP_CAROUSEL))
     val loopCarousel = _loopCarousel.asStateFlow()
 
     /** Off by default: it costs the user money, so it is always their choice. */
-    private val _cloudStt = MutableStateFlow(prefs.getBoolean(KEY_CLOUD_STT, false))
+    private val _cloudStt = MutableStateFlow(config.boolean(KEY_CLOUD_STT))
     val cloudStt = _cloudStt.asStateFlow()
 
     /**
      * The user's "Use API" switch. Turned on whenever a key is saved. While it is
      * off nothing is sent to OpenAI, whatever key is stored (see OpenAiTransport).
      */
-    private val _useApi = MutableStateFlow(prefs.getBoolean(KEY_USE_API, true))
+    private val _useApi = MutableStateFlow(config.boolean(KEY_USE_API))
     val useApi = _useApi.asStateFlow()
 
     /** Speech recognition: an SttChoice key. Whisper by default; see SttChoice.effective. */
-    private val _sttChoice = MutableStateFlow(prefs.getString(KEY_STT_ENGINE, null) ?: "whisper")
+    private val _sttChoice = MutableStateFlow(config.string(KEY_STT_ENGINE))
     val sttChoice = _sttChoice.asStateFlow()
 
     /** On by default: Gemma answers when the API is off or offline. */
-    private val _useLocalChat = MutableStateFlow(prefs.getBoolean(KEY_USE_LOCAL_CHAT, true))
+    private val _useLocalChat = MutableStateFlow(config.boolean(KEY_USE_LOCAL_CHAT))
     val useLocalChat = _useLocalChat.asStateFlow()
 
-    private val _cloudSttAsked = MutableStateFlow(prefs.getBoolean(KEY_CLOUD_STT_ASKED, false))
+    private val _cloudSttAsked = MutableStateFlow(config.boolean(KEY_CLOUD_STT_ASKED))
     val cloudSttAsked = _cloudSttAsked.asStateFlow()
 
     /** Off by default: testing found the spoken direction cues easier to act on. */
-    private val _pitchFeedback = MutableStateFlow(prefs.getBoolean(KEY_PITCH_FEEDBACK, false))
+    private val _pitchFeedback = MutableStateFlow(config.boolean(KEY_PITCH_FEEDBACK))
     val pitchFeedback = _pitchFeedback.asStateFlow()
 
 
@@ -118,57 +104,57 @@ class SettingsManager(context: Context) {
      * reads it out, until the chat starts. Off leaves the camera clear, TalkBack
      * with nothing to meet there, and the chat's opening message in its place.
      */
-    private val _liveText = MutableStateFlow(prefs.getBoolean(KEY_LIVE_TEXT, false))
+    private val _liveText = MutableStateFlow(config.boolean(KEY_LIVE_TEXT))
     val liveText = _liveText.asStateFlow()
 
     fun setLiveText(enabled: Boolean) {
         _liveText.value = enabled
-        prefs.edit().putBoolean(KEY_LIVE_TEXT, enabled).apply()
+        config.set(KEY_LIVE_TEXT, enabled)
     }
 
     /**
      * On by default: the camera shows behind every feature, the chat faint over
      * it. The Preview button on screen is the same switch.
      */
-    private val _cameraPreview = MutableStateFlow(prefs.getBoolean(KEY_CAMERA_PREVIEW, true))
+    private val _cameraPreview = MutableStateFlow(config.boolean(KEY_CAMERA_PREVIEW))
     val cameraPreview = _cameraPreview.asStateFlow()
 
     fun setCameraPreview(enabled: Boolean) {
         _cameraPreview.value = enabled
-        prefs.edit().putBoolean(KEY_CAMERA_PREVIEW, enabled).apply()
+        config.set(KEY_CAMERA_PREVIEW, enabled)
     }
 
     /**
      * On by default: the app's sounds other than speech (the recording cues, the
      * shutter, the waiting tick, Find objects' pitch note). See [FeedbackOutputs].
      */
-    private val _soundEffects = MutableStateFlow(prefs.getBoolean(KEY_SOUND_EFFECTS, true))
+    private val _soundEffects = MutableStateFlow(config.boolean(KEY_SOUND_EFFECTS))
     val soundEffects = _soundEffects.asStateFlow()
 
     /** On by default: the recording cues, the shutter and Find objects' pulse are felt as well. */
-    private val _vibration = MutableStateFlow(prefs.getBoolean(KEY_VIBRATION, true))
+    private val _vibration = MutableStateFlow(config.boolean(KEY_VIBRATION))
     val vibration = _vibration.asStateFlow()
 
     /** Off by default: features with Mute start with it on, to be unmuted when wanted. */
-    private val _startFeaturesMuted = MutableStateFlow(prefs.getBoolean(KEY_START_FEATURES_MUTED, false))
+    private val _startFeaturesMuted = MutableStateFlow(config.boolean(KEY_START_FEATURES_MUTED))
     val startFeaturesMuted = _startFeaturesMuted.asStateFlow()
 
 
     // ON (default) = Ask with no capture snaps a picture automatically on release.
     // OFF = the user must press Capture first, then Ask for follow-ups.
-    private val _autoCaptureEnabled = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CAPTURE, true))
+    private val _autoCaptureEnabled = MutableStateFlow(config.boolean(KEY_AUTO_CAPTURE))
     val autoCaptureEnabled = _autoCaptureEnabled.asStateFlow()
 
     // Text chat, Automatic capture on: Ask before any page finds the page as Find
     // page does (on, the default), or takes everything in view at once (off).
-    private val _askFindsPage = MutableStateFlow(prefs.getBoolean(KEY_ASK_FINDS_PAGE, true))
+    private val _askFindsPage = MutableStateFlow(config.boolean(KEY_ASK_FINDS_PAGE))
     val askFindsPage = _askFindsPage.asStateFlow()
 
     /**
      * Off by default: volume up is Capture and volume down is Ask, where those
      * buttons are. The keys also set TalkBack's volume, so it is a choice.
      */
-    private val _volumeKeys = MutableStateFlow(prefs.getBoolean(KEY_VOLUME_KEYS, false))
+    private val _volumeKeys = MutableStateFlow(config.boolean(KEY_VOLUME_KEYS))
     val volumeKeys = _volumeKeys.asStateFlow()
 
     /**
@@ -176,23 +162,23 @@ class SettingsManager(context: Context) {
      * running, what the app says goes to the screen reader, in its voice and
      * speed, instead of the app's own voice (issue #15; see SpeechRoute).
      */
-    private val _speakWithScreenReader = MutableStateFlow(prefs.getBoolean(KEY_SPEAK_WITH_SCREEN_READER, false))
+    private val _speakWithScreenReader = MutableStateFlow(config.boolean(KEY_SPEAK_WITH_SCREEN_READER))
     val speakWithScreenReader = _speakWithScreenReader.asStateFlow()
 
     fun setSpeakWithScreenReader(enabled: Boolean) {
         _speakWithScreenReader.value = enabled
-        prefs.edit().putBoolean(KEY_SPEAK_WITH_SCREEN_READER, enabled).apply()
+        config.set(KEY_SPEAK_WITH_SCREEN_READER, enabled)
     }
 
     // Anonymous crash diagnostics (Firebase Crashlytics). On by default; users
     // can opt out in Settings → Privacy.
     private val _crashReportingEnabled =
-        MutableStateFlow(prefs.getBoolean(KEY_CRASH_REPORTING, true))
+        MutableStateFlow(config.boolean(KEY_CRASH_REPORTING))
     val crashReportingEnabled = _crashReportingEnabled.asStateFlow()
 
     fun setCrashReporting(enabled: Boolean) {
         _crashReportingEnabled.value = enabled
-        prefs.edit().putBoolean(KEY_CRASH_REPORTING, enabled).apply()
+        config.set(KEY_CRASH_REPORTING, enabled)
     }
 
     /**
@@ -200,18 +186,18 @@ class SettingsManager(context: Context) {
      * version, the phone and the main settings ([FeedbackEmail]). Off, the email
      * carries nothing about either.
      */
-    private val _feedbackDetails = MutableStateFlow(prefs.getBoolean(KEY_FEEDBACK_DETAILS, false))
+    private val _feedbackDetails = MutableStateFlow(config.boolean(KEY_FEEDBACK_DETAILS))
     val feedbackDetails = _feedbackDetails.asStateFlow()
 
     fun setFeedbackDetails(enabled: Boolean) {
         _feedbackDetails.value = enabled
-        prefs.edit().putBoolean(KEY_FEEDBACK_DETAILS, enabled).apply()
+        config.set(KEY_FEEDBACK_DETAILS, enabled)
     }
 
     /** OpenAI model used for Image/Text chat (BYOK — the user pays, so they choose). */
     private val _llmModel = MutableStateFlow(
-        prefs.getString(KEY_LLM_MODEL, MODEL_BALANCED)
-            ?.takeIf { id -> LLM_MODEL_OPTIONS.any { it.id == id } }
+        config.string(KEY_LLM_MODEL)
+            .takeIf { id -> LLM_MODEL_OPTIONS.any { it.id == id } }
             ?: MODEL_BALANCED,
     )
     val llmModel = _llmModel.asStateFlow()
@@ -219,35 +205,35 @@ class SettingsManager(context: Context) {
     fun setLlmModel(id: String) {
         if (LLM_MODEL_OPTIONS.none { it.id == id }) return
         _llmModel.value = id
-        prefs.edit().putString(KEY_LLM_MODEL, id).apply()
+        config.set(KEY_LLM_MODEL, id)
     }
 
     /** TTS speech rate multiplier; one of [TTS_RATE_OPTIONS]. */
     private val _ttsSpeechRate = MutableStateFlow(
-        prefs.getFloat(KEY_TTS_SPEECH_RATE, 1.0f).let { stored ->
+        config.number(KEY_TTS_SPEECH_RATE).let { stored ->
             TTS_RATE_OPTIONS.minByOrNull { kotlin.math.abs(it - stored) } ?: 1.0f
         },
     )
     val ttsSpeechRate = _ttsSpeechRate.asStateFlow()
 
     /** "": undecided (ask each launch), STT_CHOICE_LATER: ask again, STT_CHOICE_NEVER: don't ask. */
-    private val _sttDownloadChoice = MutableStateFlow(prefs.getString(KEY_STT_CHOICE, "") ?: "")
+    private val _sttDownloadChoice = MutableStateFlow(config.string(KEY_STT_CHOICE))
     val sttDownloadChoice = _sttDownloadChoice.asStateFlow()
 
     fun setSttDownloadChoice(choice: String) {
         _sttDownloadChoice.value = choice
-        prefs.edit().putString(KEY_STT_CHOICE, choice).apply()
+        config.set(KEY_STT_CHOICE, choice)
     }
 
     /** COCO labels hidden from the Find-objects picker (UI only). */
-    private val _hiddenCocoObjects = MutableStateFlow(loadHiddenCocoObjects())
+    private val _hiddenCocoObjects = MutableStateFlow(config.strings(KEY_COCO_HIDDEN))
     val hiddenCocoObjects = _hiddenCocoObjects.asStateFlow()
 
     // --- Mutators ---
 
     fun setTextPreview(enabled: Boolean) {
         _textPreviewEnabled.value = enabled
-        prefs.edit().putBoolean(KEY_TEXT_PREVIEW, enabled).apply()
+        config.set(KEY_TEXT_PREVIEW, enabled)
     }
 
     /**
@@ -264,7 +250,7 @@ class SettingsManager(context: Context) {
     private fun setLocalFeature(flow: MutableStateFlow<Boolean>, key: String, enabled: Boolean): Boolean {
         if (!enabled && flow.value && shownFeatures(imageChatAvailable).size <= 1) return false
         flow.value = enabled
-        prefs.edit().putBoolean(key, enabled).apply()
+        config.set(key, enabled)
         return true
     }
 
@@ -283,7 +269,7 @@ class SettingsManager(context: Context) {
             shownFeatures(imageChatAvailable).size <= 1
         ) return false
         _imageChatEnabled.value = enabled
-        prefs.edit().putBoolean(KEY_IMAGE_CHAT, enabled).apply()
+        config.set(KEY_IMAGE_CHAT, enabled)
         return true
     }
 
@@ -296,7 +282,7 @@ class SettingsManager(context: Context) {
         imageChatAvailable = available
         if (shownFeatures(available).isEmpty()) {
             _textChatEnabled.value = true
-            prefs.edit().putBoolean(KEY_TEXT_CHAT, true).apply()
+            config.set(KEY_TEXT_CHAT, true)
         }
     }
 
@@ -320,93 +306,94 @@ class SettingsManager(context: Context) {
 
     fun setHighContrast(enabled: Boolean) {
         _highContrastEnabled.value = enabled
-        prefs.edit().putBoolean(KEY_HIGH_CONTRAST, enabled).apply()
+        config.set(KEY_HIGH_CONTRAST, enabled)
     }
 
     fun setWhiteMode(enabled: Boolean) {
         _whiteModeEnabled.value = enabled
-        prefs.edit().putBoolean(KEY_WHITE_MODE, enabled).apply()
+        config.set(KEY_WHITE_MODE, enabled)
     }
 
     fun setCloudStt(enabled: Boolean) {
         _cloudStt.value = enabled
-        prefs.edit().putBoolean(KEY_CLOUD_STT, enabled).apply()
+        config.set(KEY_CLOUD_STT, enabled)
     }
 
     fun setSttChoice(key: String) {
         _sttChoice.value = key
-        prefs.edit().putString(KEY_STT_ENGINE, key).apply()
+        config.set(KEY_STT_ENGINE, key)
     }
 
     fun setUseLocalChat(enabled: Boolean) {
         _useLocalChat.value = enabled
-        prefs.edit().putBoolean(KEY_USE_LOCAL_CHAT, enabled).apply()
+        config.set(KEY_USE_LOCAL_CHAT, enabled)
     }
 
     fun setUseApi(enabled: Boolean) {
         _useApi.value = enabled
-        prefs.edit().putBoolean(KEY_USE_API, enabled).apply()
+        config.set(KEY_USE_API, enabled)
     }
 
     /** Remembers that the offer was made, so it is not pushed a second time. */
     fun markCloudSttAsked() {
         _cloudSttAsked.value = true
-        prefs.edit().putBoolean(KEY_CLOUD_STT_ASKED, true).apply()
+        config.set(KEY_CLOUD_STT_ASKED, true)
     }
 
-    /** The one-time hint about a missing voice (issue #26) has been shown. */
-    fun missingVoiceHintShown(): Boolean = prefs.getBoolean(KEY_MISSING_VOICE_HINT_SHOWN, false)
+    /** The hint about a missing voice (issue #26) has been shown for [language], a code. */
+    fun missingVoiceHintShown(language: String): Boolean =
+        language in config.strings(KEY_MISSING_VOICE_HINTS_SHOWN)
 
-    fun markMissingVoiceHintShown() {
-        prefs.edit { putBoolean(KEY_MISSING_VOICE_HINT_SHOWN, true) }
+    fun markMissingVoiceHintShown(language: String) {
+        config.set(KEY_MISSING_VOICE_HINTS_SHOWN, config.strings(KEY_MISSING_VOICE_HINTS_SHOWN) + language)
     }
 
     fun setSoundEffects(enabled: Boolean) {
         _soundEffects.value = enabled
-        prefs.edit { putBoolean(KEY_SOUND_EFFECTS, enabled) }
+        config.set(KEY_SOUND_EFFECTS, enabled)
     }
 
     fun setVibration(enabled: Boolean) {
         _vibration.value = enabled
-        prefs.edit { putBoolean(KEY_VIBRATION, enabled) }
+        config.set(KEY_VIBRATION, enabled)
     }
 
     fun setStartFeaturesMuted(enabled: Boolean) {
         _startFeaturesMuted.value = enabled
-        prefs.edit().putBoolean(KEY_START_FEATURES_MUTED, enabled).apply()
+        config.set(KEY_START_FEATURES_MUTED, enabled)
     }
 
     fun setPitchFeedback(enabled: Boolean) {
         _pitchFeedback.value = enabled
-        prefs.edit().putBoolean(KEY_PITCH_FEEDBACK, enabled).apply()
+        config.set(KEY_PITCH_FEEDBACK, enabled)
     }
 
     fun setLoopCarousel(enabled: Boolean) {
         _loopCarousel.value = enabled
-        prefs.edit().putBoolean(KEY_LOOP_CAROUSEL, enabled).apply()
+        config.set(KEY_LOOP_CAROUSEL, enabled)
     }
 
 
 
     fun setAutoCapture(enabled: Boolean) {
         _autoCaptureEnabled.value = enabled
-        prefs.edit().putBoolean(KEY_AUTO_CAPTURE, enabled).apply()
+        config.set(KEY_AUTO_CAPTURE, enabled)
     }
 
     fun setAskFindsPage(enabled: Boolean) {
         _askFindsPage.value = enabled
-        prefs.edit().putBoolean(KEY_ASK_FINDS_PAGE, enabled).apply()
+        config.set(KEY_ASK_FINDS_PAGE, enabled)
     }
 
     fun setVolumeKeys(enabled: Boolean) {
         _volumeKeys.value = enabled
-        prefs.edit().putBoolean(KEY_VOLUME_KEYS, enabled).apply()
+        config.set(KEY_VOLUME_KEYS, enabled)
     }
 
     fun setTtsSpeechRate(rate: Float) {
         val valid = TTS_RATE_OPTIONS.minByOrNull { kotlin.math.abs(it - rate) } ?: 1.0f
         _ttsSpeechRate.value = valid
-        prefs.edit().putFloat(KEY_TTS_SPEECH_RATE, valid).apply()
+        config.set(KEY_TTS_SPEECH_RATE, valid)
     }
 
     /** Advance to the next rate option (wraps around). Returns the new rate. */
@@ -441,19 +428,9 @@ class SettingsManager(context: Context) {
         persistHiddenCocoObjects(updated)
     }
 
-    private fun loadHiddenCocoObjects(): Set<String> {
-        val stored = prefs.getStringSet(KEY_COCO_HIDDEN, null)
-        if (stored != null) return stored.toSet()
-        val defaults = defaultHiddenCocoObjects()
-        persistHiddenCocoObjects(defaults, writePrefsOnly = true)
-        return defaults
-    }
-
-    private fun persistHiddenCocoObjects(hidden: Set<String>, writePrefsOnly: Boolean = false) {
-        if (!writePrefsOnly) {
-            _hiddenCocoObjects.value = hidden
-        }
-        prefs.edit().putStringSet(KEY_COCO_HIDDEN, HashSet(hidden)).apply()
+    private fun persistHiddenCocoObjects(hidden: Set<String>) {
+        config.set(KEY_COCO_HIDDEN, hidden)
+        _hiddenCocoObjects.value = hidden
     }
 
     companion object {
@@ -464,15 +441,8 @@ class SettingsManager(context: Context) {
         private const val KEY_DISCOVER = "discover_enabled"
         private const val KEY_FIND = "find_enabled"
         private const val KEY_IMAGE_CHAT = "image_chat_enabled"
-        private const val KEY_LLM_CHAT = "llm_chat_enabled"
         private const val KEY_HIGH_CONTRAST = "high_contrast_enabled"
         private const val KEY_WHITE_MODE = "white_mode_enabled"
-        // No longer read: the feature bar is always on. Older installs may still
-        // hold it; it is removed at start-up, and nothing depends on it either way.
-        private const val KEY_BUTTON_NAV_RETIRED = "button_nav_enabled"
-        private const val KEY_FEATURE_ANNOUNCEMENTS_RETIRED = "feature_activation_announcements_enabled"
-        // Hold to speak, withdrawn in 2.3 and removed: Ask is tap to start, tap to send.
-        private const val KEY_HOLD_TO_SPEAK_RETIRED = "hold_to_speak_enabled"
         private const val KEY_AUTO_CAPTURE = "auto_capture_enabled"
         private const val KEY_ASK_FINDS_PAGE = "ask_finds_page"
         private const val KEY_VOLUME_KEYS = "volume_keys"
@@ -494,24 +464,17 @@ class SettingsManager(context: Context) {
         private const val KEY_TTS_SPEECH_RATE = "tts_speech_rate"
         private const val KEY_LOOP_CAROUSEL = "loop_carousel"
         private const val KEY_PITCH_FEEDBACK = "pitch_feedback"
-        // 2.3.0's Haptic feedback, vibration instead of sound; replaced by the
-        // two below, each on its own. Removed at start-up.
-        private const val KEY_HAPTIC_FEEDBACK_RETIRED = "haptic_feedback"
         private const val KEY_SOUND_EFFECTS = "sound_effects"
         private const val KEY_VIBRATION = "vibration"
         private const val KEY_CAMERA_PREVIEW = "camera_preview"
         private const val KEY_START_FEATURES_MUTED = "start_features_muted"
-        // Text scanning guidance: Find page is its own button now (2026-10-30).
-        private const val KEY_TEXT_SCAN_GUIDANCE_RETIRED = "text_scan_guidance"
         private const val KEY_LIVE_TEXT = "live_text"
         private const val KEY_CLOUD_STT = "cloud_stt"
         private const val KEY_USE_API = "use_api"
         private const val KEY_STT_ENGINE = "stt_engine"
-        // A switch that lived only in test builds; replaced by KEY_STT_ENGINE.
-        private const val KEY_USE_LOCAL_STT_RETIRED = "use_local_stt"
         private const val KEY_USE_LOCAL_CHAT = "use_local_chat"
         private const val KEY_CLOUD_STT_ASKED = "cloud_stt_asked"
-        private const val KEY_MISSING_VOICE_HINT_SHOWN = "missing_voice_hint_shown"
+        private const val KEY_MISSING_VOICE_HINTS_SHOWN = "missing_voice_hints_shown"
         private const val KEY_STT_CHOICE = "stt_download_choice"
 
         const val STT_CHOICE_LATER = "later"

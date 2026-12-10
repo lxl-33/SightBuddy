@@ -2,16 +2,20 @@ package com.example.sightbuddy.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.sightbuddy.R
+import com.example.sightbuddy.core.LanguageStore
 import com.example.sightbuddy.ui.buttonSemantics
 import com.example.sightbuddy.ui.theme.Brand
 
@@ -70,6 +75,7 @@ fun TermsAcceptanceOverlay(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 28.dp, vertical = 40.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -88,28 +94,28 @@ fun TermsAcceptanceOverlay(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // A pair of radio buttons: TalkBack says which is selected, and
-            // "Selected" as soon as one is tapped.
-            Row(modifier = Modifier.fillMaxWidth().selectableGroup()) {
-                LanguageChoiceButton(
-                    label = stringResource(R.string.language_english),
-                    contentDescription = stringResource(R.string.language_english_cd),
-                    selected = languageChosen && currentLanguage == "en",
-                    fallbackBg = secondaryBg,
-                    fallbackText = textColor,
-                    onClick = { onSelectLanguage("en") },
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                LanguageChoiceButton(
-                    label = stringResource(R.string.language_finnish),
-                    contentDescription = stringResource(R.string.language_finnish_cd),
-                    selected = languageChosen && currentLanguage == "fi",
-                    fallbackBg = secondaryBg,
-                    fallbackText = textColor,
-                    onClick = { onSelectLanguage("fi") },
-                    modifier = Modifier.weight(1f),
-                )
+            Column(
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                LanguageStore.SUPPORTED.chunked(2).forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        row.forEach { tag ->
+                            LanguageChoiceButton(
+                                label = stringResource(LanguageStore.ownNameRes(tag)),
+                                selected = languageChosen && currentLanguage == tag,
+                                fallbackBg = secondaryBg,
+                                fallbackText = textColor,
+                                onClick = { onSelectLanguage(tag) },
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                            )
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(36.dp))
@@ -159,22 +165,27 @@ fun TermsAcceptanceOverlay(
     }
 }
 
+/**
+ * One language, as a radio button named in itself ("Suomi"): onboarding and
+ * the Settings picker ([LanguagePickerDialog]).
+ */
 @Composable
-private fun LanguageChoiceButton(
+internal fun LanguageChoiceButton(
     label: String,
-    contentDescription: String,
     selected: Boolean,
     fallbackBg: Color,
     fallbackText: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    selectedBg: Color = Brand.Sky,
+    selectedText: Color = Color.Black,
 ) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(
                 if (selected) {
-                    Brand.Sky
+                    selectedBg
                 } else {
                     fallbackBg
                 }
@@ -186,7 +197,7 @@ private fun LanguageChoiceButton(
         Text(
             text = label,
             color = if (selected) {
-                Color.Black
+                selectedText
             } else {
                 fallbackText
             },

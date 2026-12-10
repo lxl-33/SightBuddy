@@ -3,6 +3,11 @@ package com.example.sightbuddy
 import android.Manifest
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.unit.dp
+import com.example.sightbuddy.ui.screens.VoiceLanguageButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -27,17 +32,18 @@ import com.example.sightbuddy.core.createCrashReporter
 import com.example.sightbuddy.core.stt.SttChoice
 import com.example.sightbuddy.core.stt.SttModelManager
 import com.example.sightbuddy.features.chat.OcrDebug
-import com.example.sightbuddy.features.vision.CocoFinnish
+import com.example.sightbuddy.features.vision.CocoNames
 import com.example.sightbuddy.ui.LocalTextLanguages
 import com.example.sightbuddy.ui.ScreenReaderLines
 import com.example.sightbuddy.ui.screens.BarToggle
 import com.example.sightbuddy.ui.screens.ChoiceRespectedDialog
 import com.example.sightbuddy.ui.screens.NoticeDialog
+import com.example.sightbuddy.core.llm.GemmaHealth
 import com.example.sightbuddy.ui.screens.CloudSttDialog
 import com.example.sightbuddy.ui.screens.GemmaDownloadDialog
 import com.example.sightbuddy.ui.screens.HelpDialog
 import com.example.sightbuddy.ui.screens.HomeScreen
-import com.example.sightbuddy.ui.screens.LanguageSwitchDialog
+import com.example.sightbuddy.ui.screens.LanguagePickerDialog
 import com.example.sightbuddy.ui.screens.MemoriesScreen
 import com.example.sightbuddy.ui.screens.MessageMenuHost
 import com.example.sightbuddy.ui.screens.MissingVoiceDialog
@@ -63,6 +69,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
  * ART's compiler limit.
  */
 
+internal val LocalVoiceController = androidx.compose.runtime.staticCompositionLocalOf<AppController?> { null }
+
 @Composable
 fun AppScreens(c: AppController, modifier: Modifier = Modifier) {
     val highContrast by c.settingsManager.highContrastEnabled.collectAsState()
@@ -70,7 +78,7 @@ fun AppScreens(c: AppController, modifier: Modifier = Modifier) {
     val effectiveDarkTheme = if (highContrast) !whiteMode else isSystemInDarkTheme()
     // Chat messages are tagged with their languages for TalkBack (issue #26).
     val textLanguages = remember(c.ttsService) { c.ttsService::languagesOf }
-    CompositionLocalProvider(LocalTextLanguages provides textLanguages) {
+    CompositionLocalProvider(LocalTextLanguages provides textLanguages, LocalVoiceController provides c) {
         AppScreensContent(c, highContrast, whiteMode, effectiveDarkTheme, modifier)
     }
 }
@@ -91,10 +99,17 @@ private fun AppScreensContent(
             TermsHost(c, effectiveDarkTheme)
         } else if (c.onboardingWait) {
             OnboardingWait(effectiveDarkTheme)
-        } else if (c.showMemories) {
-            MemoriesHost(c, effectiveDarkTheme, highContrast, whiteMode)
-        } else if (c.showSettings) {
-            SettingsHost(c, effectiveDarkTheme, highContrast, whiteMode)
+        } else if (c.showMemories || c.showSettings) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f)) {
+                    if (c.showMemories) MemoriesHost(c, effectiveDarkTheme, highContrast, whiteMode)
+                    else SettingsHost(c, effectiveDarkTheme, highContrast, whiteMode)
+                }
+                if (c.settingsManager.voiceInteractionEnabled) {
+                    VoiceLanguageButton(Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        if (effectiveDarkTheme) Color.White else Color.Black, c.cloudTranscriber)
+                }
+            }
         } else {
             FeaturesHost(c, effectiveDarkTheme, highContrast, whiteMode)
         }
@@ -127,8 +142,8 @@ private fun TermsHost(c: AppController, effectiveDarkTheme: Boolean) {
                     if (change) (context as? Activity)?.recreate()
                 }
             },
-            onTermsOfUse = { openUrlInBrowser(TermsStore.TERMS_OF_USE_URL) },
-            onPrivacyPolicy = { openUrlInBrowser(TermsStore.PRIVACY_POLICY_URL) },
+            onTermsOfUse = { openUrlInBrowser(TermsStore.termsOfUseUrl()) },
+            onPrivacyPolicy = { openUrlInBrowser(TermsStore.privacyPolicyUrl()) },
             onAccept = {
                 val missing = listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
                     .filterNot { granted(it) }
@@ -282,28 +297,23 @@ private fun SettingsHost(
                 },
                 cloudSttOffered = cloudSttOffered,
                 onRequestCloudStt = { showCloudSttDialog = true },
-                // Named in the app's language ("switch to Finnish"), not in
-                // their own ("Suomi"), which only the language picker uses.
+                // Named in the app's language ("Currently Finnish"), not in
+                // its own ("Suomi"), which only the language pickers use.
                 currentLanguageName = stringResource(
-                    if (languageStore.isFinnish()) R.string.language_name_finnish
-                    else R.string.language_name_english
-                ),
-                otherLanguageName = stringResource(
-                    if (languageStore.isFinnish()) R.string.language_name_english
-                    else R.string.language_name_finnish
+                    LanguageStore.languageNameRes(languageStore.language())
                 ),
                 onSwitchLanguage = { showLanguageDialog = true },
                 onFeatureHideBlocked = {
                     confirmation(
-                        "At least one feature must stay on.",
+                        context.getString(R.string.feature_last_enabled),
                         flush = true,
                     )
                 },
                 onCrashReportingChange = { enabled ->
                     createCrashReporter().setEnabled(enabled)
                 },
-                onPrivacyPolicy = { openUrlInBrowser(TermsStore.PRIVACY_POLICY_URL) },
-                onTermsOfUse = { openUrlInBrowser(TermsStore.TERMS_OF_USE_URL) },
+                onPrivacyPolicy = { openUrlInBrowser(TermsStore.privacyPolicyUrl()) },
+                onTermsOfUse = { openUrlInBrowser(TermsStore.termsOfUseUrl()) },
             )
         }
     }
@@ -388,6 +398,8 @@ private fun FeaturesHost(
         }
 
         HomeScreen(
+            voiceInteractionEnabled = settingsManager.voiceInteractionEnabled,
+            commandTranscriber = cloudTranscriber,
             modifier = Modifier.fillMaxSize(),
             darkTheme = effectiveDarkTheme,
             pages = pages,
@@ -560,7 +572,7 @@ private fun FeaturesHost(
                 onObjectSelected = { selected ->
                     findObjectTarget = selected
                     showObjectPicker = false
-                    findReply(context.getString(R.string.spoken_looking_for, CocoFinnish.displayName(selected)))
+                    findReply(context.getString(R.string.spoken_looking_for, CocoNames.displayName(selected)))
                     touchSessionActivity()
                 },
                 onDismiss = { showObjectPicker = false }
@@ -587,6 +599,28 @@ private fun AppDialogs(c: AppController, highContrast: Boolean, whiteMode: Boole
                 highContrast = highContrast,
                 whiteMode = whiteMode,
                 onDismiss = { dismissUpdateNotice() },
+            )
+        }
+        // When the phone struggles with the on-device AI (issue #33). Collected so
+        // the pop-up appears as soon as it is due and Gemma has stopped working.
+        localGemma.health.pending.collectAsState().value
+        // The setup offer and the Gemma rows wait for the GPU's name (issue #33).
+        gpuChecked.collectAsState().value
+        localGemma.health.busy.collectAsState().value
+        gemmaHealthNotice?.let { notice ->
+            NoticeDialog(
+                title = stringResource(R.string.gemma_health_title),
+                message = stringResource(
+                    if (notice == GemmaHealth.Notice.COULD_NOT_START) R.string.gemma_health_could_not_start
+                    else R.string.gemma_health_struggles
+                ),
+                // OK first: the advice is to restart and try again. Back is OK too.
+                buttonLabel = stringResource(R.string.gemma_health_keep),
+                highContrast = highContrast,
+                whiteMode = whiteMode,
+                onDismiss = { keepLocalAiFromNotice() },
+                secondaryLabel = stringResource(R.string.gemma_health_turn_off),
+                onSecondary = { turnOffLocalAiFromNotice() },
             )
         }
         if (showChoiceRespectedDialog) {
@@ -632,20 +666,18 @@ private fun AppDialogs(c: AppController, highContrast: Boolean, whiteMode: Boole
         }
 
         if (showLanguageDialog) {
-            val target = if (languageStore.isFinnish()) LanguageStore.LANG_EN else LanguageStore.LANG_FI
-            LanguageSwitchDialog(
-                targetLanguageName = stringResource(
-                    if (languageStore.isFinnish()) R.string.language_english
-                    else R.string.language_finnish
-                ),
+            LanguagePickerDialog(
+                currentLanguage = languageStore.language(),
                 highContrast = highContrast,
                 whiteMode = whiteMode,
-                onConfirm = {
+                onSelect = { tag ->
                     showLanguageDialog = false
-                    languageStore.setLanguage(target)
-                    // Recreate so attachBaseContext re-resolves every resource in the
-                    // new language, exactly as the first-run picker does.
-                    (context as? Activity)?.recreate()
+                    if (tag != languageStore.language()) {
+                        languageStore.setLanguage(tag)
+                        // Recreate so attachBaseContext re-resolves every resource in the
+                        // new language, exactly as the first-run picker does.
+                        (context as? Activity)?.recreate()
+                    }
                 },
                 onDismiss = { showLanguageDialog = false },
             )

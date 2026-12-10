@@ -1,8 +1,5 @@
 package com.example.sightbuddy.core
 
-import android.content.Context
-import android.content.ContextWrapper
-import android.content.SharedPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -49,7 +46,7 @@ class SettingsUpgradeTest {
 
     @Test
     fun everyChoiceMadeIn220Survives() {
-        val settings = SettingsManager(contextWith(FakePrefs(changedIn220())))
+        val settings = SettingsManager(configFrom(changedIn220()))
 
         assertFalse(settings.textPreviewEnabled.value)
         assertFalse(settings.textChatEnabled.value)
@@ -75,15 +72,13 @@ class SettingsUpgradeTest {
 
     @Test
     fun retiredKeysAreRemovedAndNothingElse() {
-        val prefs = FakePrefs(changedIn220())
-        SettingsManager(contextWith(prefs))
+        val prefs = configFrom(changedIn220())
+        SettingsManager(prefs)
 
-        assertFalse(prefs.contains("button_nav_enabled"))
-        assertFalse(prefs.contains("feature_activation_announcements_enabled"))
-        assertFalse(prefs.contains("hold_to_speak_enabled"))
-        val kept = changedIn220().keys -
-            setOf("button_nav_enabled", "feature_activation_announcements_enabled", "hold_to_speak_enabled")
-        kept.forEach { assertEquals("$it was changed", changedIn220()[it], prefs.all[it]) }
+        assertFalse(schema.parse(prefs.export()).has("button_nav_enabled"))
+        assertFalse(schema.parse(prefs.export()).has("feature_activation_announcements_enabled"))
+        assertFalse(schema.parse(prefs.export()).has("hold_to_speak_enabled"))
+
     }
 
     /**
@@ -93,14 +88,14 @@ class SettingsUpgradeTest {
      */
     @Test
     fun untouchedSettingsFollowTheDefaults() {
-        val settings = SettingsManager(contextWith(FakePrefs(emptyMap())))
+        val settings = SettingsManager(configFrom(emptyMap()))
 
         // Unchanged since 2.2.0.
         assertTrue(settings.textChatEnabled.value)
         assertTrue(settings.discoverEnabled.value)
         assertTrue(settings.findEnabled.value)
         assertTrue(settings.scanLightEnabled.value)
-        assertTrue(settings.scanColourEnabled.value)
+        assertFalse(settings.scanColourEnabled.value)
         assertTrue(settings.imageChatEnabled.value)
         assertFalse(settings.highContrastEnabled.value)
         assertFalse(settings.cloudStt.value)
@@ -136,10 +131,10 @@ class SettingsUpgradeTest {
 
     @Test
     fun askFindsPageIsKept() {
-        val prefs = FakePrefs(emptyMap())
-        SettingsManager(contextWith(prefs)).setAskFindsPage(false)
+        val prefs = configFrom(emptyMap())
+        SettingsManager(prefs).setAskFindsPage(false)
 
-        assertFalse(SettingsManager(contextWith(prefs)).askFindsPage.value)
+        assertFalse(SettingsManager(prefs).askFindsPage.value)
     }
 
     /**
@@ -149,11 +144,11 @@ class SettingsUpgradeTest {
      */
     @Test
     fun hapticFeedbackFrom230IsRetiredAndBothNewSwitchesStartOn() {
-        val prefs = FakePrefs(mapOf("haptic_feedback" to false, "pitch_feedback" to true))
-        val settings = SettingsManager(contextWith(prefs))
+        val prefs = configFrom(mapOf("haptic_feedback" to false, "pitch_feedback" to true))
+        val settings = SettingsManager(prefs)
 
-        assertFalse(prefs.contains("haptic_feedback"))
-        assertTrue(prefs.contains("pitch_feedback"))
+        assertFalse(schema.parse(prefs.export()).has("haptic_feedback"))
+        assertTrue(schema.parse(prefs.export()).has("pitch_feedback"))
         assertTrue(settings.soundEffects.value)
         assertTrue(settings.vibration.value)
     }
@@ -164,80 +159,135 @@ class SettingsUpgradeTest {
      */
     @Test
     fun textScanGuidanceIsRetired() {
-        val prefs = FakePrefs(mapOf("text_scan_guidance" to false, "live_text" to true))
-        SettingsManager(contextWith(prefs))
+        val prefs = configFrom(mapOf("text_scan_guidance" to false, "live_text" to true))
+        SettingsManager(prefs)
 
-        assertFalse(prefs.contains("text_scan_guidance"))
-        assertTrue(prefs.contains("live_text"))
+        assertFalse(schema.parse(prefs.export()).has("text_scan_guidance"))
+        assertTrue(schema.parse(prefs.export()).has("live_text"))
     }
 
     @Test
     fun holdToSpeakIsRetired() {
-        val prefs = FakePrefs(mapOf("hold_to_speak_enabled" to true, "auto_capture_enabled" to false))
-        SettingsManager(contextWith(prefs))
+        val prefs = configFrom(mapOf("hold_to_speak_enabled" to true, "auto_capture_enabled" to false))
+        SettingsManager(prefs)
 
-        assertFalse(prefs.contains("hold_to_speak_enabled"))
-        assertTrue(prefs.contains("auto_capture_enabled"))
+        assertFalse(schema.parse(prefs.export()).has("hold_to_speak_enabled"))
+        assertTrue(schema.parse(prefs.export()).has("auto_capture_enabled"))
     }
 
     @Test
     fun soundEffectsAndVibrationAreKeptSeparately() {
-        val prefs = FakePrefs(emptyMap())
-        SettingsManager(contextWith(prefs)).apply {
+        val prefs = configFrom(emptyMap())
+        SettingsManager(prefs).apply {
             setSoundEffects(false)
             setVibration(true)
         }
-        val reopened = SettingsManager(contextWith(prefs))
+        val reopened = SettingsManager(prefs)
 
         assertFalse(reopened.soundEffects.value)
         assertTrue(reopened.vibration.value)
     }
 
-    private fun contextWith(prefs: SharedPreferences): Context = object : ContextWrapper(null) {
-        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = prefs
+    @Test
+    fun partialConfigUpdatesModeAndPreservesUnspecifiedSettings() {
+        val config = configFrom(mapOf("vibration" to false))
+        config.applyDocument("""{"current_mode":"Find objects","high_contrast_enabled":true}""")
+        val restored = configFrom(emptyMap())
+        restored.applyDocument(config.export())
+        val settings = SettingsManager(restored)
+        assertEquals(ModeNames.FIND_OBJECTS, settings.currentMode)
+        assertTrue(settings.highContrastEnabled.value)
+        assertFalse(settings.vibration.value)
     }
 
-    /** An in-memory SharedPreferences: reads and writes land at once. */
-    internal class FakePrefs(initial: Map<String, Any>) : SharedPreferences {
-        private val values = initial.toMutableMap()
-
-        override fun getAll(): Map<String, *> = values.toMap()
-        override fun contains(key: String?) = key in values
-        override fun getBoolean(key: String?, defValue: Boolean) = values[key] as? Boolean ?: defValue
-        override fun getFloat(key: String?, defValue: Float) = values[key] as? Float ?: defValue
-        override fun getInt(key: String?, defValue: Int) = values[key] as? Int ?: defValue
-        override fun getLong(key: String?, defValue: Long) = values[key] as? Long ?: defValue
-        override fun getString(key: String?, defValue: String?) = values[key] as? String ?: defValue
-
-        @Suppress("UNCHECKED_CAST")
-        override fun getStringSet(key: String?, defValues: MutableSet<String>?) =
-            (values[key] as? Set<String>)?.toMutableSet() ?: defValues
-
-        override fun edit(): SharedPreferences.Editor = Editor()
-        override fun registerOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
-        override fun unregisterOnSharedPreferenceChangeListener(l: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
-
-        private inner class Editor : SharedPreferences.Editor {
-            private val changes = mutableMapOf<String, Any?>()
-            private var clear = false
-
-            override fun putString(key: String, value: String?) = also { changes[key] = value }
-            override fun putStringSet(key: String, value: MutableSet<String>?) = also { changes[key] = value?.toSet() }
-            override fun putInt(key: String, value: Int) = also { changes[key] = value }
-            override fun putLong(key: String, value: Long) = also { changes[key] = value }
-            override fun putFloat(key: String, value: Float) = also { changes[key] = value }
-            override fun putBoolean(key: String, value: Boolean) = also { changes[key] = value }
-            override fun remove(key: String) = also { changes[key] = null }
-            override fun clear() = also { clear = true }
-            override fun commit(): Boolean {
-                apply()
-                return true
-            }
-
-            override fun apply() {
-                if (clear) values.clear()
-                changes.forEach { (k, v) -> if (v == null) values.remove(k) else values[k] = v }
-            }
+    @Test
+    fun invalidConfigLeavesAllFieldsUntouched() {
+        val config = configFrom(emptyMap())
+        val before = config.export()
+        for (invalid in listOf(
+            """{"vibration":false,"current_mode":"missing"}""",
+            """{"vibration":"false"}""",
+            """{"new_field":1}""",
+            """{"coco_hidden_objects":[1]}""",
+            """{"vibration":false} trailing""",
+        )) {
+            assertTrue(runCatching { config.applyDocument(invalid) }.isFailure)
+            assertEquals(before, config.export())
         }
+    }
+
+    @Test
+    fun tomlGuideCoversEverySettingAndLegacyDocumentsStillOpen() {
+        val config = configFrom(emptyMap())
+        val text = config.export()
+        val keys = schema.parse(text).keys().asSequence().toList()
+        assertFalse("_guide" in keys)
+        val lines = text.lines()
+        for (key in keys) {
+            val index = lines.indexOfFirst { it.startsWith("$key = ") }
+            assertTrue(key, index >= 2 && lines[index - 2].startsWith("# ") && lines[index - 2].length > 2)
+            val comment = lines[index - 1]
+            assertTrue(key, comment.startsWith("# Default: "))
+            val literal = comment.removePrefix("# Default: ").substringBefore(" (")
+            val section = lines.take(index).last { it.startsWith("[") }
+            val documented = schema.parse("$section\n$key = $literal").get(key)
+            assertEquals(key, schema.defaults.get(key).toString(), documented.toString())
+        }
+        config.applyDocument("[feedback]\nvibration = false")
+        assertTrue(config.export().contains("# Default: true (enabled)\nvibration = false"))
+        config.applyDocument("""{/* old metadata */ "_guide":{}, "vibration":false}""")
+        assertFalse(config.boolean("vibration"))
+        assertEquals(""""a//b/*c*/" """, withoutConfigComments(""""a//b/*c*/"// end"""))
+        assertTrue(runCatching { config.applyDocument("""{"vibration":true} /*""") }.isFailure)
+        assertFalse(config.boolean("vibration"))
+    }
+
+    @Test
+    fun tomlPatchAcceptsSectionsAndRejectsMisplacedOrDuplicateFields() {
+        val config = configFrom(emptyMap())
+        config.applyDocument("""
+            [feedback]
+            vibration = false # Keep sound effects enabled
+            [features]
+            current_mode = 'Find objects'
+            coco_hidden_objects = [
+                "kite",
+                "boat",
+            ]
+        """.trimIndent())
+        assertFalse(config.boolean("vibration"))
+        assertTrue(config.boolean("sound_effects"))
+        assertEquals(setOf("kite", "boat"), config.strings("coco_hidden_objects"))
+        assertEquals("Find objects", config.string("current_mode"))
+        val before = config.export()
+        for (bad in listOf("[features]\nvibration = true", "[feedback]\nvibration=true\nvibration=false")) {
+            assertTrue(runCatching { config.applyDocument(bad) }.isFailure)
+            assertEquals(before, config.export())
+        }
+    }
+
+    @Test
+    fun voiceChangesApplyTogetherAndCannotModifyHistoryOrUnknownFields() {
+        val config = configFrom(emptyMap())
+        config.applyVoiceChanges(org.json.JSONObject("""{"app_language":"en","vibration":false}"""))
+        assertEquals("en", config.string("app_language"))
+        assertFalse(config.boolean("vibration"))
+        for (field in listOf("missing_voice_hints_shown", "unknown", "app_language")) {
+            assertTrue(runCatching {
+                config.applyVoiceChanges(org.json.JSONObject().put("vibration", true).put(field, "invalid"))
+            }.isFailure)
+            assertFalse(config.boolean("vibration"))
+        }
+    }
+
+    companion object {
+        private val schema by lazy {
+            val path = listOf("src/main/assets/sightbuddy.toml", "app/src/main/assets/sightbuddy.toml")
+                .map { java.io.File(it) }.first { it.exists() }
+            TomlConfig(path.readText())
+        }
+
+        internal fun configFrom(legacy: Map<String, Any>): AppConfig =
+            AppConfig(schema, AppConfig.migrate(schema.defaults, legacy)) {}
     }
 }

@@ -72,6 +72,29 @@ class DocumentChatViewModel(
         lastExtractedText = text
     }
 
+    suspend fun readCapturedText(bitmap: Bitmap): String {
+        if (!transport.usesChineseVision()) return textExtractor.extractText(bitmap)
+        val transcription = withContext(Dispatchers.IO) {
+            val bytes = java.io.ByteArrayOutputStream()
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, bytes)) return@withContext null
+            val encoded = android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP)
+            val content = JSONArray()
+                .put(JSONObject().put("type", "text").put("text",
+                    "Transcribe the visible text verbatim in reading order. Preserve paragraphs. " +
+                        "Do not translate, guess missing characters, or add commentary. Return an empty string if there is no text."))
+                .put(JSONObject().put("type", "image_url").put("image_url",
+                    JSONObject().put("url", "data:image/jpeg;base64,$encoded")))
+            val body = JSONObject().put("model", modelProvider()).put("max_tokens", 4096)
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
+            var result: String? = null
+            val response = OpenAiTransport.executeChatCompletion(httpClient, transport, body, "CaptureOCR",
+                registerCall = { activeCall = it }, onCloudContent = { result = it })
+            if (response == OpenAiTransport.CANCELLED) throw kotlinx.coroutines.CancellationException()
+            result
+        }
+        return transcription ?: textExtractor.extractText(bitmap)
+    }
+
     fun extractedTextForPlayback(): String = lastExtractedText
 
     /**
@@ -83,7 +106,7 @@ class DocumentChatViewModel(
         _isProcessing.value = true
         return try {
             withContext(Dispatchers.IO) {
-                val extractedText = textExtractor.extractText(bitmap)
+                val extractedText = readCapturedText(bitmap)
                 lastExtractedText = extractedText
 
                 if (extractedText.isBlank()) {
@@ -103,7 +126,7 @@ class DocumentChatViewModel(
                 // A cancelled answer belongs to a session already reset: keep no turn.
                 if (response != OpenAiTransport.CANCELLED) {
                     val newHistory = _chatHistory.value.toMutableList()
-                    newHistory.add(ChatMessage("user", userPrompt.ifBlank { "Describe this document" }))
+                    newHistory.add(ChatMessage("user", userPrompt.ifBlank { context.getString(R.string.document_history_default) }))
                     newHistory.add(ChatMessage("assistant", response))
                     _chatHistory.value = newHistory
                 }

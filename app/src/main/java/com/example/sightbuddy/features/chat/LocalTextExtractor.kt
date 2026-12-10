@@ -2,9 +2,12 @@ package com.example.sightbuddy.features.chat
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.sightbuddy.core.language.Languages
+import com.example.sightbuddy.core.language.OcrScript
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -15,7 +18,10 @@ import kotlinx.coroutines.suspendCancellableCoroutine
  */
 class LocalTextExtractor {
 
-    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private val recognizer = when (Languages.current().ocrScript) {
+        OcrScript.LATIN -> TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        OcrScript.CHINESE -> TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
+    }
 
     /**
      * Extract text from a Bitmap, one paragraph per recognised block (see

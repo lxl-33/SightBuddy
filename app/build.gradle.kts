@@ -124,10 +124,16 @@ android {
         applicationId = "com.drophouse.sightbuddy"
         minSdk = 30
         targetSdk = 36
-        versionCode = 20
-        versionName = "2.4.3"
+        versionCode = 22
+        versionName = "2.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Native symbols go into the bundle (not the APKs users get), so Play can
+        // name native crash frames where the prebuilt libraries still carry them (#31).
+        ndk {
+            debugSymbolLevel = "SYMBOL_TABLE"
+        }
     }
 
     signingConfigs {
@@ -202,6 +208,22 @@ android {
         }
     }
 
+    // Every app language in every install (2.5.0).
+    // Play otherwise installs only the languages in the phone's language list,
+    // so choosing Polish in the app on a phone without Polish showed English.
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
+
+    // Only the app's own languages: the libraries bring their text in many
+    // more, which every install would now carry. Keep in step with
+    // Languages.ALL (EveryLanguageIsCompleteTest checks).
+    androidResources {
+        localeFilters += listOf("en", "fi", "pl", "zh-rCN")
+    }
+
     // sherpa-onnx and ONNX Runtime's Java API (the page-corner model) both carry
     // libonnxruntime.so: the same release, 1.27.0, with the same exports. One
     // copy is kept, the first found: sherpa-onnx's, declared first below, the
@@ -252,6 +274,7 @@ tasks.matching { it.name.startsWith("uploadCrashlyticsMappingFile") }.configureE
 tasks.named("preBuild") { dependsOn(downloadSherpaOnnx) }
 
 dependencies {
+    implementation("org.tomlj:tomlj:1.0.0")
     // Local Whisper STT runtime (both flavors)
     implementation(files(sherpaOnnxAar))
 
@@ -267,6 +290,9 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     testImplementation(libs.junit)
+    // The real org.json for unit tests: android.jar's is a stub that does
+    // nothing there, and request bodies are checked (ApiServiceTest).
+    testImplementation("org.json:json:20240303")
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
@@ -291,6 +317,7 @@ dependencies {
 
     // Google ML Kit Text Recognition
     implementation(libs.google.mlkit.text.recognition)
+    implementation(libs.google.mlkit.chinese.ocr)
 
     // Google ML Kit Language Identification, bundled (on the phone, offline):
     // the language of text read out, so it is spoken with its own voice (#26).
